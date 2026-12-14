@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Petits Reporters" />
+  <meta name="theme-color" content="#FBF8F1" />
+  <meta name="description" content="Les Petits Reporters — Studio d'interview vocal pour les enfants de 8 à 10 ans." />
+  <title>Les Petits Reporters — Studio d'Interview</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23E65142'/%3E%3Crect x='24' y='12' width='16' height='24' rx='8' fill='%23fff'/%3E%3Cpath d='M18 32a14 14 0 0 0 28 0' fill='none' stroke='%23fff' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M32 46v7M24 53h16' stroke='%23fff' stroke-width='4.5' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- TOP BAR (100% STUDENT-ONLY — NO SETTINGS OR ADMIN ACCESS) -->
+    <header class="topbar">
+      <div class="brand" id="brand-home-btn">
+        <div class="press-badge" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22" fill="none">
+            <rect x="11" y="4" width="10" height="16" rx="5" fill="currentColor"/>
+            <path d="M7 15a9 9 0 0 0 18 0" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M16 24v4M12 28h8" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">Les Petits Reporters</span>
+          <span class="brand-sub" id="topbar-subtitle">Studio d'Interview</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-back-teams" class="btn-icon-label hidden" type="button" aria-label="Changer d'équipe">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6"/>
+          </svg>
+          <span>Équipes</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- VIEW 1: TEAM SELECTION -->
+    <main id="view-teams" class="view view-teams">
+      <section class="hero-intro">
+        <h1>Choisis ton équipe de reporters !</h1>
+        <p>Touche ta carte pour rencontrer ton témoin et commencer l'interview au micro.</p>
+      </section>
+
+      <div id="server-not-ready" class="setup-banner hidden" role="alert">
+        <div class="setup-banner-text">
+          <strong>Le studio se prépare…</strong> Demande à ton enseignant d'activer le studio sur son ordinateur.
+        </div>
+      </div>
+
+      <section id="teams-grid" class="teams-grid" aria-label="Liste des équipes"></section>
+    </main>
+
+    <!-- VIEW 2: INTERVIEW STUDIO (KID-FACING) -->
+    <main id="view-studio" class="view view-studio hidden">
+      <div class="studio-card" id="studio-card">
+        <div class="studio-meta">
+          <span class="team-chip" id="studio-team-chip">Équipe 1</span>
+          <span class="location-chip" id="studio-location-chip">Rue des Lilas</span>
+          <div class="studio-quick-tools">
+            <button id="btn-toggle-captions" class="tool-chip" type="button">
+              Sous-titres : <strong id="captions-state-label">OFF</strong>
+            </button>
+          </div>
+        </div>
+
+        <!-- ANIMATED CHARACTER STAGE -->
+        <div class="character-stage" id="character-stage" data-state="idle">
+          <div class="sound-rings" aria-hidden="true">
+            <span class="ring ring-1"></span>
+            <span class="ring ring-2"></span>
+            <span class="ring ring-3"></span>
+          </div>
+          <div class="avatar-frame" id="avatar-container"></div>
+          <div class="character-nameplate">
+            <h2 id="studio-char-name">Madame Claire Moreau</h2>
+            <p id="studio-char-role">Boulangère — Témoin oculaire</p>
+          </div>
+        </div>
+
+        <!-- LIVE STATUS PILL -->
+        <div class="status-bar" id="status-bar" data-status="disconnected">
+          <span class="status-indicator" aria-hidden="true"></span>
+          <span class="status-text" id="status-text">Appuie sur le gros bouton vert pour appeler le témoin !</span>
+        </div>
+
+        <!-- OPTIONAL SUBTITLES -->
+        <div class="captions-box hidden" id="captions-box" aria-live="polite">
+          <div class="caption-line caption-kid hidden" id="caption-kid"></div>
+          <div class="caption-line caption-bot" id="caption-bot">…</div>
+        </div>
+
+        <!-- KID-FRIENDLY VOICE CONTROLS -->
+        <div class="controls-dock">
+          <button id="btn-start-session" class="btn-big-start" type="button">
+            <span class="btn-circle-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" y1="19" x2="12" y2="23"/>
+                <line x1="8" y1="23" x2="16" y2="23"/>
+              </svg>
+            </span>
+            <span class="btn-big-label">Commencer l'interview</span>
+          </button>
+
+          <div id="active-controls" class="active-controls hidden">
+            <button id="btn-mic-action" class="btn-mic-main" type="button" aria-label="Parler au micro">
+              <span class="mic-level-fill" id="mic-level-fill"></span>
+              <span class="mic-icon-wrap" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                  <line x1="12" y1="19" x2="12" y2="23"/>
+                  <line x1="8" y1="23" x2="16" y2="23"/>
+                </svg>
+              </span>
+              <span class="mic-btn-text" id="mic-btn-text">Appuie pour parler</span>
+            </button>
+
+            <button id="btn-end-session" class="btn-hangup" type="button" aria-label="Terminer l'interview">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="6" width="12" height="12" rx="2"/>
+              </svg>
+              <span>Terminer</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
