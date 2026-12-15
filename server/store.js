@@ -1,6 +1,8 @@
 /**
- * Server-side persistent JSON store for settings, scenarios, and isolated per-team memory.
- * Stored in data/store.json so teachers configure once and all 3 iPads update immediately.
+ * Server-side persistent store for settings, scenarios, and isolated per-team memory.
+ * Supports:
+ * - Upstash Redis REST API (recommended for Render Free Tier — survives restarts/sleeps!)
+ * - Automatic local fallback to data/store.json for local development.
  */
 
 import fs from 'node:fs';
@@ -11,11 +13,12 @@ import { DEFAULT_SCENARIOS } from './scenarios-default.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
+const REDIS_KEY = 'les_petits_reporters:state_v1';
 
 function defaultData() {
   return {
     settings: {
-      apiKey: '', // Fallback if GEMINI_API_KEY env var is not set
+      apiKey: '',
       engine: 'live',          // 'live' | 'fallback'
       model: 'gemini-4-live',  // 'gemini-4-live' | 'gemini-3.8-live'
       micMode: 'ptt',          // 'ptt' | 'continuous'
@@ -26,31 +29,140 @@ function defaultData() {
   };
 }
 
+function getUpstashConfig() {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  return url && token ? { url, token } : null;
+}
+
+export function isUpstashEnabled() {
+  return Boolean(getUpstashConfig());
+}
+
 let state = loadFromDisk();
+let upstashConnected = false;
+let pendingSaveChain = Promise.resolve();
+
+function mergeWithDefaults(parsed) {
+  const base = defaultData();
+  return {
+    settings: { ...base.settings, ...(parsed?.settings || {}) },
+    scenarios:
+      Array.isArray(parsed?.scenarios) && parsed.scenarios.length > 0
+        ? parsed.scenarios
+        : base.scenarios,
+    memories:
+      parsed?.memories && typeof parsed.memories === 'object'
+        ? parsed.memories
+        : {}
+  };
+}
 
 function loadFromDisk() {
   try {
-    if (!fs.existsSync(STORE_PATH)) {
-      return defaultData();
-    }
+    if (!fs.existsSync(STORE_PATH)) return defaultData();
     const parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
-    const base = defaultData();
-    return {
-      settings: { ...base.settings, ...(parsed.settings || {}) },
-      scenarios: Array.isArray(parsed.scenarios) && parsed.scenarios.length > 0 ? parsed.scenarios : base.scenarios,
-      memories: parsed.memories && typeof parsed.memories === 'object' ? parsed.memories : {}
-    };
+    return mergeWithDefaults(parsed);
   } catch (err) {
     console.warn('Could not read data/store.json, starting with defaults:', err.message);
     return defaultData();
   }
 }
 
-function saveToDisk() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+function writeLocalDisk() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(STORE_PATH, JSON.stringify(state, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('Local disk write warning:', err.message);
   }
-  fs.writeFileSync(STORE_PATH, JSON.stringify(state, null, 2), 'utf8');
+}
+
+async function fetchFromUpstash() {
+  const cfg = getUpstashConfig();
+  if (!cfg) return null;
+
+  const res = await fetch(`${cfg.url}/get/${encodeURIComponent(REDIS_KEY)}`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${cfg.token}` }
+  });
+  if (!res.ok) {
+    throw new Error(`Upstash GET failed (HTTP ${res.status})`);
+  }
+  const data = await res.json();
+  if (!data || data.result === null || data.result === undefined) {
+    return null;
+  }
+  return typeof data.result === 'string' ? JSON.parse(data.result) : data.result;
+}
+
+async function pushToUpstash(snapshotJson) {
+  const cfg = getUpstashConfig();
+  if (!cfg) return;
+
+  const res = await fetch(`${cfg.url}/`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(['SET', REDIS_KEY, snapshotJson])
+  });
+  if (!res.ok) {
+    throw new Error(`Upstash SET failed (HTTP ${res.status})`);
+  }
+}
+
+/**
+ * Hydrates store from Upstash Redis on server boot if configured.
+ */
+export async function initStore() {
+  const cfg = getUpstashConfig();
+  if (!cfg) {
+    upstashConnected = false;
+    return { storage: 'local-disk' };
+  }
+
+  try {
+    const remote = await fetchFromUpstash();
+    if (remote) {
+      state = mergeWithDefaults(remote);
+      writeLocalDisk();
+      console.log('✓ Loaded persisted state from Upstash Redis.');
+    } else {
+      await pushToUpstash(JSON.stringify(state));
+      console.log('✓ Initialized new state in Upstash Redis.');
+    }
+    upstashConnected = true;
+    return { storage: 'upstash-redis' };
+  } catch (err) {
+    upstashConnected = false;
+    console.error('⚠ Upstash Redis init failed, falling back to local disk:', err.message);
+    return { storage: 'local-disk-fallback', error: err.message };
+  }
+}
+
+export function getStorageStatus() {
+  if (isUpstashEnabled() && upstashConnected) return 'upstash-redis';
+  if (isUpstashEnabled() && !upstashConnected) return 'upstash-error';
+  return 'local-disk';
+}
+
+function persist() {
+  writeLocalDisk();
+  if (!isUpstashEnabled()) return;
+
+  const snapshot = JSON.stringify(state);
+  pendingSaveChain = pendingSaveChain
+    .then(() => pushToUpstash(snapshot))
+    .then(() => {
+      upstashConnected = true;
+    })
+    .catch((err) => {
+      console.error('Upstash save error:', err.message);
+    });
 }
 
 export function getEffectiveApiKey() {
@@ -74,7 +186,7 @@ export function updateSettings(patch) {
       state.settings[key] = patch[key];
     }
   }
-  saveToDisk();
+  persist();
   return getSettings();
 }
 
@@ -87,7 +199,6 @@ export function getScenarioById(id) {
 }
 
 export function getPublicScenarios() {
-  // Never expose guide/system prompt to student frontend!
   return state.scenarios.map((s) => ({
     id: s.id,
     teamLabel: s.teamLabel,
@@ -120,7 +231,7 @@ export function upsertScenario(scenario) {
   } else {
     state.scenarios.push(clean);
   }
-  saveToDisk();
+  persist();
   return clean;
 }
 
@@ -130,12 +241,12 @@ export function deleteScenario(id) {
   }
   state.scenarios = state.scenarios.filter((s) => s.id !== id);
   delete state.memories[id];
-  saveToDisk();
+  persist();
 }
 
 export function resetDefaultScenarios() {
   state.scenarios = structuredClone(DEFAULT_SCENARIOS);
-  saveToDisk();
+  persist();
   return state.scenarios;
 }
 
@@ -156,10 +267,10 @@ export function appendTeamMemory(scenarioId, role, text) {
   if (state.memories[scenarioId].length > 100) {
     state.memories[scenarioId].splice(0, state.memories[scenarioId].length - 100);
   }
-  saveToDisk();
+  persist();
 }
 
 export function clearTeamMemory(scenarioId) {
   state.memories[scenarioId] = [];
-  saveToDisk();
+  persist();
 }

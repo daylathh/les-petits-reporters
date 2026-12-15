@@ -17,6 +17,8 @@ import WebSocket, { WebSocketServer } from 'ws';
 
 import { buildSystemInstruction } from './server/scenarios-default.js';
 import {
+  initStore,
+  getStorageStatus,
   getEffectiveApiKey,
   getAdminPassword,
   getSettings,
@@ -57,6 +59,19 @@ function requireAdmin(req, res, next) {
   }
   next();
 }
+
+// ============================================================
+// HEALTH CHECK (Keep-Alive endpoint for cron-job.org / UptimeRobot)
+// ============================================================
+
+app.get('/health', (_req, res) => {
+  res.status(200).json({
+    ok: true,
+    uptimeSeconds: Math.floor(process.uptime()),
+    storage: getStorageStatus(),
+    apiReady: Boolean(getEffectiveApiKey())
+  });
+});
 
 // ============================================================
 // PUBLIC STUDENT API (ZERO SECRETS, ZERO PROMPTS)
@@ -176,7 +191,8 @@ app.get('/api/admin/state', requireAdmin, (_req, res) => {
       showCaptions: settings.showCaptions,
       hasApiKey: Boolean(effectiveKey),
       keySource,
-      maskedKey
+      maskedKey,
+      storageStatus: getStorageStatus()
     },
     scenarios: getScenarios()
   });
@@ -385,9 +401,13 @@ wss.on('connection', (clientWs, _request, url) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`\n🎙️  Les Petits Reporters server running on http://127.0.0.1:${PORT}`);
-  console.log(`   • Student Frontend : http://127.0.0.1:${PORT}/`);
-  console.log(`   • Teacher Admin    : http://127.0.0.1:${PORT}/admin`);
-  console.log(`   • Gemini API Key   : ${getEffectiveApiKey() ? 'CONFIGURED ✓' : 'NOT SET (add in .env or /admin)'}\n`);
+initStore().then(() => {
+  server.listen(PORT, () => {
+    console.log(`\n🎙️  Les Petits Reporters server running on http://127.0.0.1:${PORT}`);
+    console.log(`   • Student Frontend : http://127.0.0.1:${PORT}/`);
+    console.log(`   • Teacher Admin    : http://127.0.0.1:${PORT}/admin`);
+    console.log(`   • Health Endpoint  : http://127.0.0.1:${PORT}/health`);
+    console.log(`   • Storage Mode     : ${getStorageStatus()}`);
+    console.log(`   • Gemini API Key   : ${getEffectiveApiKey() ? 'CONFIGURED ✓' : 'NOT SET (add in .env or /admin)'}\n`);
+  });
 });

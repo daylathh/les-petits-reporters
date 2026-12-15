@@ -16,6 +16,7 @@ const loginError = document.getElementById('login-error');
 const btnLogout = document.getElementById('btn-logout');
 
 const keyStatusBox = document.getElementById('key-status-box');
+const storageStatusBox = document.getElementById('storage-status-box');
 const cfgApiKey = document.getElementById('cfg-api-key');
 const cfgEngine = document.getElementById('cfg-engine');
 const cfgModel = document.getElementById('cfg-model');
@@ -90,6 +91,18 @@ function renderSettings() {
     keyStatusBox.className = 'key-status-box missing';
     keyStatusBox.textContent = '⚠ Chưa có Gemini API Key. Hãy dán API Key miễn phí bên dưới hoặc đặt trong file .env!';
   }
+
+  if (s.storageStatus === 'upstash-redis') {
+    storageStatusBox.className = 'key-status-box ok';
+    storageStatusBox.textContent = '✓ Lưu trữ bền vững Upstash Redis đang hoạt động — dữ liệu không bao giờ bị mất khi server khởi động lại.';
+  } else if (s.storageStatus === 'upstash-error') {
+    storageStatusBox.className = 'key-status-box missing';
+    storageStatusBox.textContent = '⚠ Không kết nối được Upstash Redis — kiểm tra lại UPSTASH_REDIS_REST_URL và UPSTASH_REDIS_REST_TOKEN.';
+  } else {
+    storageStatusBox.className = 'key-status-box missing';
+    storageStatusBox.textContent = 'ℹ Đang lưu tạm cục bộ (local disk). Thêm UPSTASH_REDIS_REST_URL & UPSTASH_REDIS_REST_TOKEN trên Render để không bị reset.';
+  }
+
   cfgApiKey.value = '';
   cfgEngine.value = s.engine || 'live';
   cfgModel.value = s.model || 'gemini-4-live';
