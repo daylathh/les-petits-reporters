@@ -1,0 +1,25 @@
+name: Keep Render App Alive
+
+on:
+  schedule:
+    # Ping every 10 minutes (Render Free sleeps after 15 minutes of inactivity)
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: keep-alive-ping
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping /health endpoint with cold-start retry
+        run: |
+          echo "Pinging https://les-petits-reporters.onrender.com/health at $(date -u)"
+          RESPONSE=$(curl -fsS --max-time 60 --retry 3 --retry-delay 5 --retry-all-errors \
+            "https://les-petits-reporters.onrender.com/health")
+          echo "Response: $RESPONSE"
+          echo "$RESPONSE" | grep -q '"ok":true'
+          echo "✓ Render app is healthy and awake!"

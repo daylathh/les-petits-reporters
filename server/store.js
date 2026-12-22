@@ -86,7 +86,8 @@ async function fetchFromUpstash() {
 
   const res = await fetch(`${cfg.url}/get/${encodeURIComponent(REDIS_KEY)}`, {
     method: 'GET',
-    headers: { Authorization: `Bearer ${cfg.token}` }
+    headers: { Authorization: `Bearer ${cfg.token}` },
+    signal: AbortSignal.timeout(5000)
   });
   if (!res.ok) {
     throw new Error(`Upstash GET failed (HTTP ${res.status})`);
@@ -108,11 +109,35 @@ async function pushToUpstash(snapshotJson) {
       Authorization: `Bearer ${cfg.token}`,
       'Content-Type': 'application/json'
     },
-    body: JSON.stringify(['SET', REDIS_KEY, snapshotJson])
+    body: JSON.stringify(['SET', REDIS_KEY, snapshotJson]),
+    signal: AbortSignal.timeout(5000)
   });
   if (!res.ok) {
     throw new Error(`Upstash SET failed (HTTP ${res.status})`);
   }
+}
+
+async function pingUpstash() {
+  const cfg = getUpstashConfig();
+  if (!cfg) return;
+  try {
+    const res = await fetch(`${cfg.url}/ping`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${cfg.token}` },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (res.ok) upstashConnected = true;
+  } catch (err) {
+    console.warn('Upstash heartbeat warning:', err.message);
+  }
+}
+
+let heartbeatStarted = false;
+function startUpstashHeartbeat() {
+  if (heartbeatStarted || !isUpstashEnabled()) return;
+  heartbeatStarted = true;
+  // Ping once every 6 hours (~120 commands/month) so Upstash Free DB never archives for inactivity
+  setInterval(pingUpstash, 6 * 60 * 60 * 1000).unref();
 }
 
 /**
@@ -124,6 +149,8 @@ export async function initStore() {
     upstashConnected = false;
     return { storage: 'local-disk' };
   }
+
+  startUpstashHeartbeat();
 
   try {
     const remote = await fetchFromUpstash();

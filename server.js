@@ -65,11 +65,13 @@ function requireAdmin(req, res, next) {
 // ============================================================
 
 app.get('/health', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
   res.status(200).json({
     ok: true,
     uptimeSeconds: Math.floor(process.uptime()),
     storage: getStorageStatus(),
-    apiReady: Boolean(getEffectiveApiKey())
+    apiReady: Boolean(getEffectiveApiKey()),
+    ts: new Date().toISOString()
   });
 });
 
@@ -401,7 +403,18 @@ wss.on('connection', (clientWs, _request, url) => {
   });
 });
 
-initStore().then(() => {
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled rejection (caught to prevent crash):', err);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception (caught to prevent crash):', err);
+});
+
+Promise.race([
+  initStore(),
+  new Promise((resolve) => setTimeout(resolve, 4000))
+]).finally(() => {
   server.listen(PORT, () => {
     console.log(`\n🎙️  Les Petits Reporters server running on http://127.0.0.1:${PORT}`);
     console.log(`   • Student Frontend : http://127.0.0.1:${PORT}/`);
