@@ -422,5 +422,21 @@ Promise.race([
     console.log(`   • Health Endpoint  : http://127.0.0.1:${PORT}/health`);
     console.log(`   • Storage Mode     : ${getStorageStatus()}`);
     console.log(`   • Gemini API Key   : ${getEffectiveApiKey() ? 'CONFIGURED ✓' : 'NOT SET (add in .env or /admin)'}\n`);
+
+    // Keep-alive self-ping through Render's public external URL every 8 minutes
+    const publicBase = (process.env.RENDER_EXTERNAL_URL || (process.env.RENDER ? 'https://les-petits-reporters.onrender.com' : '')).replace(/\/+$/, '');
+    if (publicBase) {
+      const pingUrl = `${publicBase}/health`;
+      console.log(`   • Self Keep-Alive  : ${pingUrl} (every 8 min)`);
+      setInterval(() => {
+        fetch(pingUrl, {
+          method: 'GET',
+          headers: { 'User-Agent': 'LesPetitsReporters-KeepAlive/1.0' },
+          signal: AbortSignal.timeout(10000)
+        }).catch((err) => {
+          console.warn('Self keep-alive warning:', err.message);
+        });
+      }, 8 * 60 * 1000).unref();
+    }
   });
 });

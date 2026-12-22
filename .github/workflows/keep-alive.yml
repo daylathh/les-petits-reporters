@@ -2,8 +2,8 @@ name: Keep Render App Alive
 
 on:
   schedule:
-    # Ping every 10 minutes (Render Free sleeps after 15 minutes of inactivity)
-    - cron: '*/10 * * * *'
+    # Ping every 5 minutes (minimum GitHub Actions interval to absorb GitHub cron jitter)
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 concurrency:
